@@ -373,3 +373,225 @@ def join_classroom_api(
         "message": "Classroom joined successfully",
         "classroom_id": result.data
     }
+
+# Phase 3 - List classrooms accessible to the logged-in user
+
+@app.get("/classrooms")
+def list_classrooms(
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+
+    try:
+        client = create_client(
+            os.environ["SUPABASE_URL"],
+            os.environ["SUPABASE_KEY"]
+        )
+
+        # Verify the user's Supabase token
+        auth_response = client.auth.get_user(token)
+
+        if not auth_response.user:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid access token"
+            )
+
+        # Apply user's JWT to database requests for RLS
+        client.postgrest.auth(token)
+
+        result = (
+            client.table("classrooms")
+            .select("id,classroom_name,subject_id,teacher_id,created_at")
+            .order("created_at", desc=True)
+            .execute()
+        )
+
+        return {
+            "message": "Classrooms retrieved successfully",
+            "classrooms": result.data
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve classrooms"
+        )
+
+# Phase 3 - Teacher Lecture Creation API
+
+from pydantic import BaseModel, Field
+
+class LectureCreateRequest(BaseModel):
+    classroom_id: str
+    title: str = Field(min_length=1, max_length=200)
+    description: str | None = None
+
+
+@app.post("/lectures", status_code=201)
+def create_lecture(
+    data: LectureCreateRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+
+    try:
+        client = create_client(
+            os.environ["SUPABASE_URL"],
+            os.environ["SUPABASE_KEY"]
+        )
+
+        auth_response = client.auth.get_user(token)
+
+        if not auth_response.user:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid access token"
+            )
+
+        client.postgrest.auth(token)
+
+        result = (
+            client.table("lectures")
+            .insert({
+                "classroom_id": data.classroom_id,
+                "title": data.title,
+                "description": data.description
+            })
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=403,
+                detail="Unable to create lecture"
+            )
+
+        return {
+            "message": "Lecture created successfully",
+            "lecture": result.data[0]
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=403,
+            detail="Lecture creation not permitted"
+        )
+
+# Phase 3 - Create Lecture Notes API
+
+class LectureNoteCreateRequest(BaseModel):
+    lecture_id: str
+    content: str = Field(min_length=1)
+    language: str = "Tamil"
+
+
+@app.post("/lecture-notes", status_code=201)
+def create_lecture_note(
+    data: LectureNoteCreateRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+
+    try:
+        client = create_client(
+            os.environ["SUPABASE_URL"],
+            os.environ["SUPABASE_KEY"]
+        )
+
+        auth_response = client.auth.get_user(token)
+
+        if not auth_response.user:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid access token"
+            )
+
+        client.postgrest.auth(token)
+
+        result = (
+            client.table("lecture_notes")
+            .insert({
+                "lecture_id": data.lecture_id,
+                "content": data.content,
+                "language": data.language
+            })
+            .execute()
+        )
+
+        if not result.data:
+            raise HTTPException(
+                status_code=403,
+                detail="Unable to create lecture note"
+            )
+
+        return {
+            "message": "Lecture note created successfully",
+            "note": result.data[0]
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=403,
+            detail="Lecture note creation not permitted"
+        )
+
+# Phase 3 - Retrieve notes for a lecture
+# Uses the authenticated user's JWT for Supabase RLS.
+
+from uuid import UUID
+
+@app.get("/lectures/{lecture_id}/notes")
+def get_lecture_notes(
+    lecture_id: UUID,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+
+    try:
+        client = create_client(
+            os.environ["SUPABASE_URL"],
+            os.environ["SUPABASE_KEY"]
+        )
+
+        auth_response = client.auth.get_user(token)
+
+        if not auth_response.user:
+            raise HTTPException(
+                status_code=401,
+                detail="Invalid access token"
+            )
+
+        client.postgrest.auth(token)
+
+        # RLS must restrict results to authorized classroom users.
+        result = (
+            client.table("lecture_notes")
+            .select("id,lecture_id,content,language,created_at")
+            .eq("lecture_id", str(lecture_id))
+            .order("created_at")
+            .execute()
+        )
+
+        return {
+            "message": "Lecture notes retrieved successfully",
+            "notes": result.data
+        }
+
+    except HTTPException:
+        raise
+
+    except Exception:
+        raise HTTPException(
+            status_code=500,
+            detail="Unable to retrieve lecture notes"
+        )
