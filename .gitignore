@@ -1,0 +1,16 @@
+**/.env
+**/.env.*
+!**/.env.example
+
+**/.venv/
+**/venv/
+**/__pycache__/
+**/*.pyc
+
+**/node_modules/
+**/.expo/
+
+.vscode/
+.idea/
+# Temporary authentication test
+backend/test_login.py
