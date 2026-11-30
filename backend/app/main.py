@@ -247,3 +247,129 @@ def teacher_dashboard(
         "message": "Welcome to Teacher Dashboard",
         "user": profile["user"]
     }
+
+import secrets
+import string
+from uuid import UUID
+
+
+class CreateClassroomRequest(BaseModel):
+    classroom_name: str
+    subject_id: UUID
+
+
+@app.post("/classrooms", status_code=201)
+def create_classroom(
+    data: CreateClassroomRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+    client = get_supabase()
+
+    try:
+        auth_response = client.auth.get_user(token)
+        user = auth_response.user
+    except AuthApiError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired access token"
+        )
+
+    if not user:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required"
+        )
+
+    client.postgrest.auth(token)
+
+    profile = client.table("profiles").select(
+        "role"
+    ).eq("id", user.id).single().execute()
+
+    if not profile.data or profile.data["role"] != "teacher":
+        raise HTTPException(
+            status_code=403,
+            detail="Only teachers can create classrooms"
+        )
+
+    if not data.classroom_name.strip():
+        raise HTTPException(
+            status_code=400,
+            detail="Classroom name is required"
+        )
+
+    alphabet = string.ascii_uppercase + string.digits
+    class_code = "".join(
+        secrets.choice(alphabet) for _ in range(10)
+    )
+
+    result = client.table("classrooms").insert({
+        "classroom_name": data.classroom_name.strip(),
+        "subject_id": str(data.subject_id),
+        "teacher_id": user.id,
+        "class_code": class_code
+    }).execute()
+
+    if not result.data:
+        raise HTTPException(
+            status_code=500,
+            detail="Classroom creation failed"
+        )
+
+    return {
+        "message": "Classroom created successfully",
+        "classroom": result.data[0]
+    }
+
+class JoinClassroomRequest(BaseModel):
+    class_code: str
+
+
+@app.post("/classrooms/join")
+def join_classroom_api(
+    data: JoinClassroomRequest,
+    credentials: HTTPAuthorizationCredentials = Depends(security)
+):
+    token = credentials.credentials
+    client = get_supabase()
+
+    try:
+        auth_response = client.auth.get_user(token)
+    except AuthApiError:
+        raise HTTPException(
+            status_code=401,
+            detail="Invalid or expired access token"
+        )
+
+    if not auth_response.user:
+        raise HTTPException(
+            status_code=401,
+            detail="Authentication required"
+        )
+
+    class_code = data.class_code.strip().upper()
+
+    if not class_code:
+        raise HTTPException(
+            status_code=400,
+            detail="Classroom code is required"
+        )
+
+    client.postgrest.auth(token)
+
+    try:
+        result = client.rpc(
+            "join_classroom",
+            {"p_class_code": class_code}
+        ).execute()
+    except Exception:
+        raise HTTPException(
+            status_code=400,
+            detail="Unable to join classroom. Check the code and account permissions."
+        )
+
+    return {
+        "message": "Classroom joined successfully",
+        "classroom_id": result.data
+    }
