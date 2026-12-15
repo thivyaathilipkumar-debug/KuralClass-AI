@@ -8,6 +8,7 @@ from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 from pydantic import BaseModel
 from supabase import create_client
 from supabase_auth.errors import AuthApiError
+from app.ai_routes import router as ai_router
 
 
 # Load environment variables
@@ -23,6 +24,7 @@ app = FastAPI(
     version="1.0.0"
 )
 
+app.include_router(ai_router)
 
 # CORS configuration for development
 app.add_middleware(
