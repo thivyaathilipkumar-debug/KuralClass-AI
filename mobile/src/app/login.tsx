@@ -1,4 +1,3 @@
-
 import React, { useState } from 'react';
 import {
   View,
@@ -8,11 +7,13 @@ import {
   Pressable,
   KeyboardAvoidingView,
   Platform,
-  Alert,
   ScrollView,
+  ActivityIndicator,
 } from 'react-native';
+
 import { useRouter } from 'expo-router';
-import { COLORS } from '../constants/theme';
+import { API_URL } from '../constants/api';
+import { saveToken } from '../services/auth';
 
 export default function LoginScreen() {
   const router = useRouter();
@@ -20,22 +21,84 @@ export default function LoginScreen() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
-  const handleLogin = () => {
+  const handleLogin = async () => {
+    if (loading) return;
+
+    setError('');
+
     if (!email.trim() || !password.trim()) {
-      Alert.alert('Missing details', 'Please enter your email and password.');
+      setError('Please enter your email and password.');
       return;
     }
 
     if (!/\S+@\S+\.\S+/.test(email.trim())) {
-      Alert.alert('Invalid email', 'Please enter a valid email address.');
+      setError('Please enter a valid email address.');
       return;
     }
 
-    Alert.alert(
-      'Login UI ready',
-      'Your login screen is working. Real authentication will be connected with Supabase in Phase 2.'
-    );
+    setLoading(true);
+
+    try {
+      const response = await fetch(`${API_URL}/login`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          email: email.trim(),
+          password: password,
+        }),
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        setError(
+          typeof data.detail === 'string'
+            ? data.detail
+            : 'Login failed. Please check your credentials.'
+        );
+        return;
+      }
+
+      if (
+        typeof data.access_token !== 'string' ||
+        !data.access_token
+      ) {
+        setError('Authentication token was not received.');
+        return;
+      }
+
+      const role = data.user?.role;
+
+      if (role !== 'teacher' && role !== 'student') {
+        setError('Invalid user role.');
+        return;
+      }
+
+      try {
+        await saveToken(data.access_token);
+      } catch {
+        setError('Unable to save your login session.');
+        return;
+      }
+
+      if (role === 'teacher') {
+        router.replace('/teacher/dashboard');
+      } else {
+        router.replace('/student/dashboard');
+      }
+
+    } catch {
+      setError(
+        'Unable to complete login. Check the backend server.'
+      );
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -47,42 +110,36 @@ export default function LoginScreen() {
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={styles.topSection}>
-          <Pressable
-            style={styles.backButton}
-            onPress={() => router.back()}
-          >
-            <Text style={styles.backText}>← Back</Text>
-          </Pressable>
+        <Pressable
+          style={styles.backButton}
+          onPress={() => router.back()}
+        >
+          <Text style={styles.backText}>← Back</Text>
+        </Pressable>
 
-          <View style={styles.logoCircle}>
-            <Text style={styles.logoText}>K</Text>
-          </View>
-
+        <View style={styles.header}>
           <Text style={styles.appName}>KuralClass AI</Text>
-          <Text style={styles.tagline}>
-            One classroom. Every language.
+
+          <Text style={styles.title}>Welcome Back</Text>
+
+          <Text style={styles.subtitle}>
+            Login to continue your learning journey
           </Text>
         </View>
 
-        <View style={styles.formSection}>
-          <Text style={styles.heading}>Welcome Back!</Text>
-
-          <Text style={styles.description}>
-            Login to continue your learning journey.
-          </Text>
-
+        <View style={styles.form}>
           <Text style={styles.label}>Email Address</Text>
 
           <TextInput
             style={styles.input}
             placeholder="Enter your email"
             placeholderTextColor="#94A3B8"
+            value={email}
+            onChangeText={setEmail}
             keyboardType="email-address"
             autoCapitalize="none"
             autoCorrect={false}
-            value={email}
-            onChangeText={setEmail}
+            editable={!loading}
           />
 
           <Text style={styles.label}>Password</Text>
@@ -92,37 +149,43 @@ export default function LoginScreen() {
               style={styles.passwordInput}
               placeholder="Enter your password"
               placeholderTextColor="#94A3B8"
-              secureTextEntry={!showPassword}
               value={password}
               onChangeText={setPassword}
+              secureTextEntry={!showPassword}
+              autoCapitalize="none"
+              editable={!loading}
             />
 
             <Pressable
               onPress={() => setShowPassword(!showPassword)}
             >
-              <Text style={styles.showPassword}>
+              <Text style={styles.showText}>
                 {showPassword ? 'Hide' : 'Show'}
               </Text>
             </Pressable>
           </View>
 
-          <Pressable
-            style={styles.forgotButton}
-            onPress={() =>
-              Alert.alert(
-                'Forgot Password',
-                'Password recovery will be connected with Supabase in Phase 2.'
-              )
-            }
-          >
-            <Text style={styles.forgotText}>Forgot Password?</Text>
-          </Pressable>
+          {error !== '' && (
+            <Text style={styles.errorText}>
+              {error}
+            </Text>
+          )}
 
           <Pressable
-            style={styles.loginButton}
+            style={[
+              styles.loginButton,
+              loading && styles.disabledButton,
+            ]}
             onPress={handleLogin}
+            disabled={loading}
           >
-            <Text style={styles.loginButtonText}>Login →</Text>
+            {loading ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text style={styles.loginButtonText}>
+                Login
+              </Text>
+            )}
           </Pressable>
 
           <View style={styles.signupContainer}>
@@ -130,15 +193,15 @@ export default function LoginScreen() {
               Don't have an account?{' '}
             </Text>
 
-            <Pressable onPress={() => router.push('/signup')}>
-              <Text style={styles.signupLink}>Sign Up</Text>
+            <Pressable
+              onPress={() => router.push('/signup')}
+            >
+              <Text style={styles.signupLink}>
+                Sign Up
+              </Text>
             </Pressable>
           </View>
         </View>
-
-        <Text style={styles.footer}>
-          Learn without language barriers.
-        </Text>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -147,168 +210,140 @@ export default function LoginScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: COLORS.background,
+    backgroundColor: '#F8FAFC',
   },
 
   scrollContent: {
     flexGrow: 1,
-    paddingHorizontal: 26,
-    paddingTop: 35,
-    paddingBottom: 25,
-  },
-
-  topSection: {
-    alignItems: 'center',
-    marginBottom: 35,
+    padding: 24,
+    justifyContent: 'center',
   },
 
   backButton: {
     alignSelf: 'flex-start',
-    marginBottom: 25,
-    paddingVertical: 8,
+    marginBottom: 30,
   },
 
   backText: {
-    color: COLORS.primary,
     fontSize: 16,
+    color: '#2563EB',
     fontWeight: '600',
   },
 
-  logoCircle: {
-    width: 65,
-    height: 65,
-    borderRadius: 20,
-    backgroundColor: COLORS.primary,
+  header: {
     alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  logoText: {
-    color: COLORS.white,
-    fontSize: 36,
-    fontWeight: 'bold',
+    marginBottom: 35,
   },
 
   appName: {
-    fontSize: 25,
+    fontSize: 28,
     fontWeight: 'bold',
-    color: COLORS.navy,
-    marginTop: 12,
+    color: '#2563EB',
+    marginBottom: 18,
   },
 
-  tagline: {
-    color: COLORS.secondaryText,
-    fontSize: 14,
-    marginTop: 6,
-  },
-
-  formSection: {
-    width: '100%',
-  },
-
-  heading: {
-    fontSize: 29,
+  title: {
+    fontSize: 30,
     fontWeight: 'bold',
-    color: COLORS.navy,
+    color: '#0F172A',
   },
 
-  description: {
+  subtitle: {
     fontSize: 15,
-    color: COLORS.secondaryText,
-    marginTop: 9,
-    marginBottom: 30,
+    color: '#64748B',
+    marginTop: 10,
+    textAlign: 'center',
+  },
+
+  form: {
+    width: '100%',
+    maxWidth: 450,
+    alignSelf: 'center',
   },
 
   label: {
     fontSize: 15,
     fontWeight: '600',
-    color: COLORS.text,
-    marginBottom: 9,
-    marginTop: 16,
+    color: '#334155',
+    marginBottom: 8,
   },
 
   input: {
-    height: 56,
-    backgroundColor: COLORS.white,
+    height: 55,
     borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 13,
-    paddingHorizontal: 16,
-    fontSize: 15,
-    color: COLORS.text,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    paddingHorizontal: 15,
+    backgroundColor: '#FFFFFF',
+    fontSize: 16,
+    color: '#0F172A',
+    marginBottom: 20,
   },
 
   passwordContainer: {
-    height: 56,
-    backgroundColor: COLORS.white,
-    borderWidth: 1,
-    borderColor: COLORS.border,
-    borderRadius: 13,
-    paddingHorizontal: 16,
     flexDirection: 'row',
     alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#CBD5E1',
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 15,
+    marginBottom: 20,
   },
 
   passwordInput: {
     flex: 1,
-    fontSize: 15,
-    color: COLORS.text,
+    height: 55,
+    fontSize: 16,
+    color: '#0F172A',
   },
 
-  showPassword: {
-    color: COLORS.primary,
+  showText: {
+    color: '#2563EB',
     fontWeight: '600',
-    padding: 8,
+    paddingLeft: 10,
   },
 
-  forgotButton: {
-    alignSelf: 'flex-end',
-    marginTop: 15,
-  },
-
-  forgotText: {
-    color: COLORS.primaryDark,
+  errorText: {
+    color: '#DC2626',
     fontSize: 14,
-    fontWeight: '600',
+    marginBottom: 15,
   },
 
   loginButton: {
-    height: 56,
-    backgroundColor: COLORS.primary,
-    borderRadius: 14,
+    backgroundColor: '#2563EB',
+    height: 55,
+    borderRadius: 12,
     justifyContent: 'center',
     alignItems: 'center',
-    marginTop: 28,
+    marginTop: 10,
+  },
+
+  disabledButton: {
+    opacity: 0.6,
   },
 
   loginButtonText: {
-    color: COLORS.white,
-    fontSize: 17,
+    color: '#FFFFFF',
+    fontSize: 18,
     fontWeight: 'bold',
   },
 
   signupContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
-    alignItems: 'center',
-    marginTop: 28,
+    marginTop: 25,
+    flexWrap: 'wrap',
   },
 
   signupText: {
-    color: COLORS.secondaryText,
+    color: '#64748B',
     fontSize: 14,
   },
 
   signupLink: {
-    color: COLORS.primaryDark,
+    color: '#2563EB',
     fontSize: 14,
     fontWeight: 'bold',
-  },
-
-  footer: {
-    textAlign: 'center',
-    color: COLORS.secondaryText,
-    fontSize: 12,
-    marginTop: 40,
   },
 });

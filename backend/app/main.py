@@ -5,7 +5,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from supabase import create_client
 from supabase_auth.errors import AuthApiError
 from app.ai_routes import router as ai_router
@@ -425,7 +425,7 @@ def list_classrooms(
 
 # Phase 3 - Teacher Lecture Creation API
 
-from pydantic import BaseModel, Field
+
 
 class LectureCreateRequest(BaseModel):
     classroom_id: str
